@@ -1,4 +1,4 @@
-"""Generic sensor housings and aiming guides for Blender authoring only."""
+"""Sensor housings and viewport guides for sensors and mount points."""
 
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ from .setup_parser import discover_sensor_definitions
 
 PREVIEW_KEY = "caryam_sensor_preview"
 HOUSING_KEY = "caryam_sensor_housing"
+MOUNT_POINT_KEY = "caryam_mount_point"
+MOUNT_POINT_PREVIEW_KEY = "caryam_mount_point_preview"
+MAGNETIC_ANCHOR_KEY = "caryam_magnetic_anchor"
 PREVIEW_VERSION = 3
 _DRAW_HANDLE = None
 _OVERLAY_MENU_REGISTERED = False
@@ -298,6 +301,28 @@ def _redraw_viewports(_self, context):
                     area.tag_redraw()
 
 
+def set_mount_point_axes(point, visible):
+    cursor_point = point.type == "EMPTY" and point.get(MOUNT_POINT_KEY) and not point.get(MAGNETIC_ANCHOR_KEY)
+    if cursor_point:
+        display_type = "ARROWS" if visible else "SPHERE"
+        if point.empty_display_type != display_type:
+            point.empty_display_type = display_type
+    show_axis = visible and not cursor_point
+    if point.show_axis != show_axis:
+        point.show_axis = show_axis
+
+
+def _sync_mount_point_axes(scene):
+    for point in scene.objects:
+        if point.library is None and (point.get(MOUNT_POINT_KEY) or point.get(MOUNT_POINT_PREVIEW_KEY)):
+            set_mount_point_axes(point, scene.caryam_sensor_axes)
+
+
+def _update_axes(scene, context):
+    _sync_mount_point_axes(scene)
+    _redraw_viewports(scene, context)
+
+
 def _draw_overlay_settings(self, context):
     column = self.layout.column()
     overlay = context.space_data.overlay
@@ -318,13 +343,23 @@ def _upgrade_previews(_unused=None):
         except (OSError, ValueError, StopIteration, TypeError, KeyError):
             continue
         update_preview(mount, definition)
+    active_scene = bpy.context.scene
+    for scene in bpy.data.scenes:
+        if scene != active_scene:
+            _sync_mount_point_axes(scene)
+    if active_scene is not None:
+        _update_axes(active_scene, bpy.context)
 
 
 def register():
     global _DRAW_HANDLE, _OVERLAY_MENU_REGISTERED
     unregister()
-    for name, label in (("caryam_sensor_axes", "Sensor Axes"), ("caryam_sensor_aim", "Sensor Aim Direction"), ("caryam_sensor_fov", "Sensor Field of View")):
-        setattr(bpy.types.Scene, name, BoolProperty(name=label, default=True, update=_redraw_viewports))
+    for name, label, update in (
+        ("caryam_sensor_axes", "Sensor and Mount Point Axes", _update_axes),
+        ("caryam_sensor_aim", "Sensor Aim Direction", _redraw_viewports),
+        ("caryam_sensor_fov", "Sensor Field of View", _redraw_viewports),
+    ):
+        setattr(bpy.types.Scene, name, BoolProperty(name=label, default=True, update=update))
     bpy.types.VIEW3D_PT_overlay.append(_draw_overlay_settings)
     _OVERLAY_MENU_REGISTERED = True
     bpy.app.handlers.load_post.append(_upgrade_previews)

@@ -118,7 +118,7 @@ def _validate_target(root: bpy.types.Object, target: bpy.types.Object) -> bpy.ty
 
 
 def is_anchor(obj: bpy.types.Object | None) -> bool:
-    return obj is not None and bool(obj.get("caryam_mount_point"))
+    return obj is not None and bool(obj.get(sensor_visuals.MOUNT_POINT_KEY))
 
 
 def moving_object(obj: bpy.types.Object | None) -> bpy.types.Object | None:
@@ -342,7 +342,7 @@ class _MountMove:
         if self.use_magnets:
             self.surfaces = []
         else:
-            self.points = [point for point in self.points if not point.get("caryam_magnetic_anchor")]
+            self.points = [point for point in self.points if not point.get(sensor_visuals.MAGNETIC_ANCHOR_KEY)]
         self.snap = nearest_snap(
             self.base_world.translation, self.base_world.to_quaternion(),
             context.scene.robot_mount_distance, self.surfaces, self.points, self.alignment,
@@ -495,7 +495,7 @@ def _anchor_visual(context: bpy.types.Context, name: str) -> bpy.types.Object:
     point.empty_display_size = 0.025
     point.show_in_front = True
     point.show_name = True
-    point.show_axis = True
+    point.show_axis = context.scene.caryam_sensor_axes
     point.color = (0.1, 0.85, 1.0, 1.0)
     return point
 
@@ -514,8 +514,11 @@ def create_magnetic_point(
         point = _anchor_visual(context, "Magnetic Point")
     assert point is not None
     point.name = "Magnetic Point"
-    point["caryam_mount_point"] = True
-    point["caryam_magnetic_anchor"] = True
+    if sensor_visuals.MOUNT_POINT_PREVIEW_KEY in point:
+        del point[sensor_visuals.MOUNT_POINT_PREVIEW_KEY]
+    point[sensor_visuals.MOUNT_POINT_KEY] = True
+    point[sensor_visuals.MAGNETIC_ANCHOR_KEY] = True
+    sensor_visuals.set_mount_point_axes(point, context.scene.caryam_sensor_axes)
     point.caryam_anchor_enabled = True
     point.parent = physical
     point.matrix_parent_inverse = inverse
@@ -563,6 +566,7 @@ class ROBOT_OT_add_magnetic_point(Operator):
         self.region = next(region for region in context.area.regions if region.type == "WINDOW")
         self.region_3d = context.space_data.region_3d
         self.preview = _anchor_visual(context, "Magnetic Point Preview")
+        self.preview[sensor_visuals.MOUNT_POINT_PREVIEW_KEY] = True
         self.preview.hide_viewport = True
         self.hit = None
         context.window_manager.modal_handler_add(self)
@@ -643,10 +647,10 @@ class ROBOT_OT_add_mount_point(Operator):
             return {"CANCELLED"}
         point = bpy.data.objects.new("Mount Point", None)
         context.collection.objects.link(point)
-        point.empty_display_type = "ARROWS"
         point.empty_display_size = 0.08
         point.show_in_front = True
-        point["caryam_mount_point"] = True
+        point[sensor_visuals.MOUNT_POINT_KEY] = True
+        sensor_visuals.set_mount_point_axes(point, context.scene.caryam_sensor_axes)
         point.parent = physical
         point.matrix_parent_inverse = physical.matrix_world.inverted()
         point.matrix_basis = context.scene.cursor.matrix.copy()
